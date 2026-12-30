@@ -49,6 +49,7 @@ internal sealed class Bandeja : ApplicationContext
     private SynchronizationContext? contextoTela;
     private GravacaoAtual? gravacao;
     private bool gravacaoManual;
+    private bool gravacaoConfirmada;
     private bool ignorarAteDesligar;
     private int confirmacoes;
     private int faltas;
@@ -129,7 +130,7 @@ internal sealed class Bandeja : ApplicationContext
         relogio = new System.Windows.Forms.Timer { Interval = 400 };
         relogio.Tick += (_, _) => Verificar();
         relogio.Start();
-        Log("Gravador Borba WhatsApp v0.1.4 iniciado");
+        Log("Gravador Borba WhatsApp v0.1.5 iniciado");
     }
 
     private static Icon CriarIcone(Color cor, out Bitmap bitmap)
@@ -198,6 +199,18 @@ internal sealed class Bandeja : ApplicationContext
             }
             else if (!gravacaoManual)
             {
+                if (!gravacaoConfirmada && gravacao.Confirmada)
+                {
+                    gravacaoConfirmada = true;
+                    DefinirStatus(
+                        "Gravando ligação do WhatsApp", true);
+                    Log("Ligação confirmada pela voz do outro lado");
+                    icone.ShowBalloonTip(
+                        2500,
+                        "Gravador Borba",
+                        "Ligação do WhatsApp gravando",
+                        ToolTipIcon.Info);
+                }
                 if (deteccao.EmChamada)
                 {
                     faltas = 0;
@@ -424,23 +437,25 @@ internal sealed class Bandeja : ApplicationContext
             nova.Iniciar();
             gravacao = nova;
             gravacaoManual = manual;
+            gravacaoConfirmada = manual;
             confirmacoes = 0;
             faltas = 0;
             itemManual.Text = "Parar gravação atual";
             DefinirStatus(
                 manual
                     ? "Gravando teste manual"
-                    : "Gravando ligação do WhatsApp",
-                true);
+                    : "Confirmando ligação",
+                manual);
             Log("Gravação iniciada. Saída: " + deteccao.Saida.Nome +
                 " | Microfone: " + deteccao.Microfone.Nome);
-            icone.ShowBalloonTip(
-                2500,
-                "Gravador Borba",
-                manual
-                    ? "Teste manual gravando"
-                    : "Ligação do WhatsApp gravando",
-                ToolTipIcon.Info);
+            if (manual)
+            {
+                icone.ShowBalloonTip(
+                    2500,
+                    "Gravador Borba",
+                    "Teste manual gravando",
+                    ToolTipIcon.Info);
+            }
         }
         catch (Exception ex)
         {
@@ -482,7 +497,7 @@ internal sealed class Bandeja : ApplicationContext
                 if (arquivo.Length == 0)
                 {
                     DefinirStatus(
-                        "Gravação curta descartada", false);
+                        "Gravação descartada", false);
                 }
                 else
                 {
@@ -793,6 +808,11 @@ internal sealed class GravacaoAtual
     private volatile bool parar;
     private float picoRemoto;
     private float picoMicrofone;
+    private volatile int amostrasRemotoAudivel;
+
+    // Ligacao de verdade tem voz do outro lado. Audio enviado
+    // so tem a tua voz e a saida muda, entao nao confirma.
+    public bool Confirmada => amostrasRemotoAudivel >= Taxa / 4;
     private long alvoFinal;
     private long quadrosEscritos;
     private string? arquivoFinal;
@@ -895,6 +915,11 @@ internal sealed class GravacaoAtual
                 {
                     picoRemoto = Math.Abs(remoto);
                 }
+                if (Math.Abs(remoto) > 0.008f &&
+                    amostrasRemotoAudivel < Taxa)
+                {
+                    amostrasRemotoAudivel++;
+                }
                 if (Math.Abs(minha) > picoMicrofone)
                 {
                     picoMicrofone = Math.Abs(minha);
@@ -932,10 +957,22 @@ internal sealed class GravacaoAtual
         LimparCapturas();
         log("Picos da gravação: outro lado " +
             picoRemoto.ToString("0.000") +
-            " | microfone " + picoMicrofone.ToString("0.000"));
+            " | microfone " + picoMicrofone.ToString("0.000") +
+            " | outro lado audível " +
+            (amostrasRemotoAudivel / (double)Taxa)
+                .ToString("0.00") + "s");
         aparelhoSaida.Dispose();
         aparelhoMicrofone.Dispose();
         enumerador.Dispose();
+
+        if (!manterCurta && !Confirmada)
+        {
+            try { File.Delete(caminhoWav); } catch { }
+            log("Sem voz do outro lado, descartada. " +
+                "Provável áudio enviado, não ligação.");
+            arquivoFinal = "";
+            return arquivoFinal;
+        }
 
         if (!manterCurta && quadrosEscritos < Taxa * 3)
         {
