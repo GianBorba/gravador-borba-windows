@@ -1,4 +1,4 @@
-# Gravador Borba WhatsApp para Windows v0.1.5
+# Gravador WhatsApp para Windows v0.1.5
 
 Programinha de bandeja que grava ligação do WhatsApp no PC
 automaticamente, tanto no aplicativo do WhatsApp quanto no
@@ -33,8 +33,8 @@ sem compilar nada.
    `gravador-borba-windows`.
 3. Sobe todos os arquivos, incluindo a pasta `.github`.
 4. Vai em Actions, abre o Build Windows e baixa o artefato
-   `GravadorBorbaWindows`.
-5. Dentro vem `GravadorBorbaWhatsApp.exe`.
+   `GravadorWhatsAppWindows`.
+5. Dentro vem `GravadorWhatsApp.exe`.
 
 ## Usar
 
@@ -45,7 +45,7 @@ sem compilar nada.
 4. Faz uma ligação de teste atendendo no PC. O ícone fica
    vermelho gravando e volta verde quando desligar.
 5. As gravações ficam em
-   `Documentos\Gravador Borba WhatsApp`.
+   `Documentos\Gravador WhatsApp`.
 
 No menu também tem "Gravar teste manual", pra testar
 microfone e som do PC sem ligação, e "Abrir pasta das

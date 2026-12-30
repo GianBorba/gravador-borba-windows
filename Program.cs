@@ -57,10 +57,23 @@ internal sealed class Bandeja : ApplicationContext
 
     public Bandeja()
     {
-        pasta = Path.Combine(
-            Environment.GetFolderPath(
-                Environment.SpecialFolder.MyDocuments),
-            "Gravador Borba WhatsApp");
+        string documentos = Environment.GetFolderPath(
+            Environment.SpecialFolder.MyDocuments);
+        pasta = Path.Combine(documentos, "Gravador WhatsApp");
+        string pastaAntiga = Path.Combine(
+            documentos, "Gravador Borba WhatsApp");
+        try
+        {
+            if (Directory.Exists(pastaAntiga) &&
+                !Directory.Exists(pasta))
+            {
+                Directory.Move(pastaAntiga, pasta);
+            }
+        }
+        catch
+        {
+            // Se nao migrar, comeca pasta nova e a antiga fica.
+        }
         Directory.CreateDirectory(pasta);
         caminhoLog = Path.Combine(pasta, "log.txt");
 
@@ -122,7 +135,7 @@ internal sealed class Bandeja : ApplicationContext
         {
             Icon = iconeParado,
             Visible = true,
-            Text = "Gravador Borba WhatsApp: vigiando",
+            Text = "Gravador WhatsApp: vigiando",
             ContextMenuStrip = menu
         };
         icone.DoubleClick += (_, _) => AbrirPasta();
@@ -130,7 +143,7 @@ internal sealed class Bandeja : ApplicationContext
         relogio = new System.Windows.Forms.Timer { Interval = 400 };
         relogio.Tick += (_, _) => Verificar();
         relogio.Start();
-        Log("Gravador Borba WhatsApp v0.1.5 iniciado");
+        Log("Gravador WhatsApp v0.1.5 iniciado");
     }
 
     private static Icon CriarIcone(Color cor, out Bitmap bitmap)
@@ -207,7 +220,7 @@ internal sealed class Bandeja : ApplicationContext
                     Log("Ligação confirmada pela voz do outro lado");
                     icone.ShowBalloonTip(
                         2500,
-                        "Gravador Borba",
+                        "Gravador WhatsApp",
                         "Ligação do WhatsApp gravando",
                         ToolTipIcon.Info);
                 }
@@ -452,7 +465,7 @@ internal sealed class Bandeja : ApplicationContext
             {
                 icone.ShowBalloonTip(
                     2500,
-                    "Gravador Borba",
+                    "Gravador WhatsApp",
                     "Teste manual gravando",
                     ToolTipIcon.Info);
             }
@@ -463,7 +476,7 @@ internal sealed class Bandeja : ApplicationContext
             Log("Falha ao iniciar gravação: " + ex);
             icone.ShowBalloonTip(
                 4000,
-                "Gravador Borba",
+                "Gravador WhatsApp",
                 "Não consegui gravar. Confere a permissão do " +
                 "microfone para aplicativos de desktop.",
                 ToolTipIcon.Warning);
@@ -504,7 +517,7 @@ internal sealed class Bandeja : ApplicationContext
                     DefinirStatus("Vigiando o WhatsApp", false);
                     icone.ShowBalloonTip(
                         3000,
-                        "Gravador Borba",
+                        "Gravador WhatsApp",
                         "Salvo: " + Path.GetFileName(arquivo),
                         ToolTipIcon.Info);
                 }
@@ -534,7 +547,7 @@ internal sealed class Bandeja : ApplicationContext
             MessageBox.Show(
                 "Não achei saída de som ou microfone padrão.\n\n" +
                 ex.Message,
-                "Gravador Borba");
+                "Gravador WhatsApp");
         }
     }
 
@@ -562,7 +575,7 @@ internal sealed class Bandeja : ApplicationContext
         try
         {
             var texto = new StringBuilder();
-            texto.AppendLine("Diagnóstico Gravador Borba WhatsApp");
+            texto.AppendLine("Diagnóstico Gravador WhatsApp");
             texto.AppendLine(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
             texto.AppendLine();
             texto.AppendLine("Janelas do navegador:");
@@ -632,7 +645,7 @@ internal sealed class Bandeja : ApplicationContext
         catch (Exception ex)
         {
             Log("Falha no diagnóstico: " + ex);
-            MessageBox.Show(ex.Message, "Gravador Borba");
+            MessageBox.Show(ex.Message, "Gravador WhatsApp");
         }
     }
 
@@ -661,7 +674,7 @@ internal sealed class Bandeja : ApplicationContext
         ultimoStatus = texto;
         itemStatus.Text = texto;
         icone.Icon = gravando ? iconeGravando : iconeParado;
-        string dica = "Gravador Borba: " + texto;
+        string dica = "Gravador WhatsApp: " + texto;
         icone.Text = dica.Length > 63 ? dica[..63] : dica;
     }
 
@@ -710,7 +723,8 @@ internal sealed class Bandeja : ApplicationContext
     {
         using var chave = Registry.CurrentUser.OpenSubKey(
             @"Software\Microsoft\Windows\CurrentVersion\Run", false);
-        return chave?.GetValue("GravadorBorbaWhatsApp") != null;
+        return chave?.GetValue("GravadorWhatsApp") != null ||
+               chave?.GetValue("GravadorBorbaWhatsApp") != null;
     }
 
     private void DefinirInicioDoWindows(bool ligar)
@@ -718,15 +732,16 @@ internal sealed class Bandeja : ApplicationContext
         using var chave = Registry.CurrentUser.OpenSubKey(
             @"Software\Microsoft\Windows\CurrentVersion\Run", true);
         if (chave == null) return;
+        chave.DeleteValue("GravadorBorbaWhatsApp", false);
         if (ligar)
         {
             chave.SetValue(
-                "GravadorBorbaWhatsApp",
+                "GravadorWhatsApp",
                 "\"" + Application.ExecutablePath + "\"");
         }
         else
         {
-            chave.DeleteValue("GravadorBorbaWhatsApp", false);
+            chave.DeleteValue("GravadorWhatsApp", false);
         }
     }
 
