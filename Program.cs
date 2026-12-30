@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text;
 using Microsoft.Win32;
 using NAudio.CoreAudioApi;
@@ -37,6 +38,7 @@ internal sealed class Bandeja : ApplicationContext
     private readonly ToolStripMenuItem itemStatus;
     private readonly ToolStripMenuItem itemManual;
     private readonly ToolStripMenuItem itemPausar;
+    private readonly ToolStripMenuItem itemNavegador;
     private readonly ToolStripMenuItem itemInicioWindows;
     private readonly System.Windows.Forms.Timer relogio;
     private readonly Bitmap bitmapParado;
@@ -82,6 +84,14 @@ internal sealed class Bandeja : ApplicationContext
         {
             CheckOnClick = true
         };
+        itemNavegador = new ToolStripMenuItem(
+            "Gravar WhatsApp no navegador (Edge/Chrome)")
+        {
+            CheckOnClick = true,
+            Checked = LerOpcaoNavegador()
+        };
+        itemNavegador.CheckedChanged += (_, _) =>
+            SalvarOpcaoNavegador(itemNavegador.Checked);
         itemInicioWindows = new ToolStripMenuItem(
             "Iniciar com o Windows")
         {
@@ -102,6 +112,7 @@ internal sealed class Bandeja : ApplicationContext
         menu.Items.Add(itemDiagnostico);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(itemPausar);
+        menu.Items.Add(itemNavegador);
         menu.Items.Add(itemInicioWindows);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(itemSair);
@@ -118,7 +129,7 @@ internal sealed class Bandeja : ApplicationContext
         relogio = new System.Windows.Forms.Timer { Interval = 400 };
         relogio.Tick += (_, _) => Verificar();
         relogio.Start();
-        Log("Gravador Borba WhatsApp v0.1.3 iniciado");
+        Log("Gravador Borba WhatsApp v0.1.4 iniciado");
     }
 
     private static Icon CriarIcone(Color cor, out Bitmap bitmap)
@@ -209,14 +220,23 @@ internal sealed class Bandeja : ApplicationContext
 
     private Detecao Detectar()
     {
+        // No navegador quem usa microfone e saida e o processo
+        // do Edge/Chrome, nao o do WhatsApp. So conta como
+        // WhatsApp se houver janela do navegador com WhatsApp
+        // no titulo.
+        bool navegadorComWhats =
+            itemNavegador.Checked && NavegadorComWhatsAberto();
         using var enumerador = new MMDeviceEnumerator();
-        var saida = AcharSessaoWhats(enumerador, DataFlow.Render);
-        var microfone = AcharSessaoWhats(enumerador, DataFlow.Capture);
+        var saida = AcharSessaoWhats(
+            enumerador, DataFlow.Render, navegadorComWhats);
+        var microfone = AcharSessaoWhats(
+            enumerador, DataFlow.Capture, navegadorComWhats);
         return new Detecao(saida, microfone);
     }
 
     private InfoDispositivo? AcharSessaoWhats(
-        MMDeviceEnumerator enumerador, DataFlow fluxo)
+        MMDeviceEnumerator enumerador, DataFlow fluxo,
+        bool navegadorComWhats)
     {
         var aparelhos = enumerador.EnumerateAudioEndPoints(
             fluxo, DeviceState.Active);
@@ -232,7 +252,7 @@ internal sealed class Bandeja : ApplicationContext
                     {
                         if (sessao.State ==
                                 AudioSessionState.AudioSessionStateActive &&
-                            EhWhats(sessao))
+                            EhWhats(sessao, navegadorComWhats))
                         {
                             return new InfoDispositivo(
                                 aparelho.ID, aparelho.FriendlyName);
@@ -258,7 +278,8 @@ internal sealed class Bandeja : ApplicationContext
         return null;
     }
 
-    private static bool EhWhats(AudioSessionControl sessao)
+    private static bool EhWhats(
+        AudioSessionControl sessao, bool navegadorComWhats)
     {
         try
         {
@@ -268,6 +289,10 @@ internal sealed class Bandeja : ApplicationContext
                 string nome = NomeDoProcesso(pid);
                 if (nome.StartsWith(
                         "WhatsApp", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+                if (navegadorComWhats && EhNavegador(nome))
                 {
                     return true;
                 }
@@ -302,6 +327,87 @@ internal sealed class Bandeja : ApplicationContext
             return "";
         }
     }
+
+    private static bool EhNavegador(string processo)
+    {
+        return processo.Equals("msedge",
+                   StringComparison.OrdinalIgnoreCase) ||
+               processo.Equals("chrome",
+                   StringComparison.OrdinalIgnoreCase) ||
+               processo.Equals("brave",
+                   StringComparison.OrdinalIgnoreCase) ||
+               processo.Equals("firefox",
+                   StringComparison.OrdinalIgnoreCase) ||
+               processo.Equals("opera",
+                   StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool NavegadorComWhatsAberto()
+    {
+        return JanelasDoNavegador(false).Count > 0;
+    }
+
+    private static List<string> JanelasDoNavegador(bool todas)
+    {
+        var janelas = new List<string>();
+        EnumWindows((janela, _) =>
+        {
+            try
+            {
+                if (!IsWindowVisible(janela)) return true;
+                string titulo = TituloDaJanela(janela);
+                if (titulo.Length == 0) return true;
+                if (!todas && !titulo.Contains(
+                        "WhatsApp",
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+                GetWindowThreadProcessId(janela, out uint pid);
+                string processo = NomeDoProcesso(pid);
+                if (EhNavegador(processo))
+                {
+                    janelas.Add(processo + ": " + titulo);
+                }
+            }
+            catch
+            {
+                // Janela que fechou no meio da varredura.
+            }
+            return true;
+        }, IntPtr.Zero);
+        return janelas;
+    }
+
+    private static string TituloDaJanela(IntPtr janela)
+    {
+        int tamanho = GetWindowTextLength(janela);
+        if (tamanho <= 0) return "";
+        var texto = new StringBuilder(tamanho + 1);
+        GetWindowText(janela, texto, texto.Capacity);
+        return texto.ToString();
+    }
+
+    private delegate bool EnumWindowsProc(
+        IntPtr janela, IntPtr parametro);
+
+    [DllImport("user32.dll")]
+    private static extern bool EnumWindows(
+        EnumWindowsProc callback, IntPtr parametro);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr janela);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetWindowText(
+        IntPtr janela, StringBuilder texto, int maximo);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetWindowTextLength(IntPtr janela);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(
+        IntPtr janela, out uint pid);
 
     private void IniciarGravacao(Detecao deteccao, bool manual)
     {
@@ -444,6 +550,12 @@ internal sealed class Bandeja : ApplicationContext
             texto.AppendLine("Diagnóstico Gravador Borba WhatsApp");
             texto.AppendLine(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
             texto.AppendLine();
+            texto.AppendLine("Janelas do navegador:");
+            foreach (string janela in JanelasDoNavegador(true))
+            {
+                texto.AppendLine("  " + janela);
+            }
+            texto.AppendLine();
             using var enumerador = new MMDeviceEnumerator();
             foreach (var fluxo in new[]
                      { DataFlow.Render, DataFlow.Capture })
@@ -546,6 +658,37 @@ internal sealed class Bandeja : ApplicationContext
         {
             UseShellExecute = true
         });
+    }
+
+    private static bool LerOpcaoNavegador()
+    {
+        try
+        {
+            using var chave = Registry.CurrentUser.OpenSubKey(
+                @"Software\GravadorBorbaWhatsApp", false);
+            object? valor = chave?.GetValue("GravarNavegador");
+            return valor == null || Convert.ToInt32(valor) != 0;
+        }
+        catch
+        {
+            return true;
+        }
+    }
+
+    private static void SalvarOpcaoNavegador(bool ligar)
+    {
+        try
+        {
+            using var chave = Registry.CurrentUser.CreateSubKey(
+                @"Software\GravadorBorbaWhatsApp");
+            chave.SetValue(
+                "GravarNavegador", ligar ? 1 : 0,
+                RegistryValueKind.DWord);
+        }
+        catch
+        {
+            // Sem salvar, volta ligado na proxima abertura.
+        }
     }
 
     private bool EstaNoInicioDoWindows()
