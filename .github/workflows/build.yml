@@ -21,5 +21,5 @@ jobs:
           dotnet publish $proj.FullName -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish
       - uses: actions/upload-artifact@v4
         with:
-          name: GravadorBorbaWindows
-          path: publish/GravadorBorbaWhatsApp.exe
+          name: GravadorWhatsAppWindows
+          path: publish/GravadorWhatsApp.exe
