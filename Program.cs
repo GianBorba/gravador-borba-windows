@@ -118,7 +118,7 @@ internal sealed class Bandeja : ApplicationContext
         relogio = new System.Windows.Forms.Timer { Interval = 400 };
         relogio.Tick += (_, _) => Verificar();
         relogio.Start();
-        Log("Gravador Borba WhatsApp v0.1 iniciado");
+        Log("Gravador Borba WhatsApp v0.1.3 iniciado");
     }
 
     private static Icon CriarIcone(Color cor, out Bitmap bitmap)
@@ -648,6 +648,8 @@ internal sealed class GravacaoAtual
     private WaveFileWriter? escritor;
     private Thread? fioEscritor;
     private volatile bool parar;
+    private float picoRemoto;
+    private float picoMicrofone;
     private long alvoFinal;
     private long quadrosEscritos;
     private string? arquivoFinal;
@@ -692,8 +694,10 @@ internal sealed class GravacaoAtual
         var microfone = new WasapiCapture(aparelhoMicrofone);
         if (forcarFormato)
         {
+            // So a saida e forcada. O microfone fica no formato
+            // nativo do aparelho: forcar outro formato faz alguns
+            // drivers entregarem silencio sem dar erro.
             saida.WaveFormat = new WaveFormat(Taxa, 16, 2);
-            microfone.WaveFormat = new WaveFormat(Taxa, 16, 1);
         }
         saida.DataAvailable += (_, e) => filaRemoto.Adicionar(
             e.Buffer, e.BytesRecorded, saida.WaveFormat);
@@ -744,8 +748,22 @@ internal sealed class GravacaoAtual
             {
                 float remoto = filaRemoto.Ler();
                 float minha = filaMicrofone.Ler();
+                if (Math.Abs(remoto) > picoRemoto)
+                {
+                    picoRemoto = Math.Abs(remoto);
+                }
+                if (Math.Abs(minha) > picoMicrofone)
+                {
+                    picoMicrofone = Math.Abs(minha);
+                }
+                // Microfone cru costuma vir baixo, sem o ganho
+                // automatico que o WhatsApp aplica. Tanh amplifica
+                // sem estourar quando ja vem alto.
+                float minhaAmplificada =
+                    (float)Math.Tanh(minha * 2.0);
                 buffer[i] = Math.Clamp(
-                    remoto * 0.85f + minha * 0.85f, -1f, 1f);
+                    remoto * 0.85f + minhaAmplificada * 0.85f,
+                    -1f, 1f);
             }
             escritor!.WriteSamples(buffer, 0, quantidade);
             quadrosEscritos += quantidade;
@@ -769,6 +787,9 @@ internal sealed class GravacaoAtual
         catch { }
         escritor = null;
         LimparCapturas();
+        log("Picos da gravação: outro lado " +
+            picoRemoto.ToString("0.000") +
+            " | microfone " + picoMicrofone.ToString("0.000"));
         aparelhoSaida.Dispose();
         aparelhoMicrofone.Dispose();
         enumerador.Dispose();
@@ -826,6 +847,7 @@ internal sealed class FilaAudio
 
     public void Adicionar(byte[] buffer, int bytes, WaveFormat formato)
     {
+        formato = formato.AsStandardWaveFormat();
         int canais = Math.Max(1, formato.Channels);
         int bytesPorAmostra = Math.Max(1, formato.BitsPerSample / 8);
         int bytesPorQuadro = canais * bytesPorAmostra;
